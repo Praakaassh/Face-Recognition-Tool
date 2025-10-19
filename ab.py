@@ -117,6 +117,62 @@ class FriendRecognizer:
         
         return results
     
+    def identify_in_webcam(self, tolerance=0.6, process_every_n_frames=2):
+        """Identify friends in live webcam feed"""
+        cap = cv2.VideoCapture(0)
+        
+        if not cap.isOpened():
+            print("✗ Could not open webcam!")
+            return
+        
+        print("📷 Live webcam identification started!")
+        print("Press Q to quit\n")
+        
+        while True:
+            ret, frame = cap.read()
+            if not ret:
+                break
+            
+            # Resize for faster processing
+            small_frame = cv2.resize(frame, (0, 0), fx=0.5, fy=0.5)
+            rgb_frame = cv2.cvtColor(small_frame, cv2.COLOR_BGR2RGB)
+            
+            # Detect faces
+            face_locations = face_recognition.face_locations(rgb_frame, model="hog")
+            face_encodings = face_recognition.face_encodings(rgb_frame, face_locations)
+            
+            for face_encoding, face_location in zip(face_encodings, face_locations):
+                distances = self.clf.predict_proba([face_encoding])
+                best_match_idx = np.argmax(distances[0])
+                
+                if distances[0][best_match_idx] > 0.3:
+                    name = self.clf.classes_[best_match_idx]
+                    confidence = distances[0][best_match_idx]
+                else:
+                    name = "Unknown"
+                    confidence = 0
+                
+                # Scale coordinates back up
+                top, right, bottom, left = face_location
+                top, right, bottom, left = top*2, right*2, bottom*2, left*2
+                
+                # Draw box and label
+                color = (0, 255, 0) if name != "Unknown" else (0, 0, 255)
+                cv2.rectangle(frame, (left, top), (right, bottom), color, 2)
+                cv2.putText(
+                    frame, f"{name} ({confidence:.2f})",
+                    (left, top - 10), cv2.FONT_HERSHEY_SIMPLEX,
+                    0.7, color, 2
+                )
+            
+            cv2.imshow("Friend Recognition - Webcam", frame)
+            
+            if cv2.waitKey(1) & 0xFF == ord('q'):
+                break
+        
+        cap.release()
+        cv2.destroyAllWindows()
+    
     def identify_in_video(self, video_path, tolerance=0.6, process_every_n_frames=5):
         """Identify friends in a video"""
         cap = cv2.VideoCapture(video_path)
@@ -173,3 +229,36 @@ class FriendRecognizer:
         cv2.destroyAllWindows()
 
 
+# Usage Example
+if __name__ == "__main__":
+    recognizer = FriendRecognizer()
+    
+    # Step 1: Train (do this once)
+    # Create folder structure first:
+    # friends_dataset/
+    #   ├── Alice/
+    #   │   ├── photo1.jpg
+    #   │   ├── photo2.jpg
+    #   ├── Bob/
+    #   │   ├── photo1.jpg
+    
+    recognizer.train(dataset_dir="friends_dataset")
+    
+    # Step 2: Load model (for future use)
+    # recognizer.load_model()
+    
+    # Step 3: Identify in a single image
+    test_image_path = "test_photo.jpg"
+    if os.path.exists(test_image_path):
+        results = recognizer.identify_in_image(test_image_path)
+        print("\nIdentified:")
+        for result in results:
+            print(f"  {result['name']} (confidence: {result['confidence']:.2f})")
+    else:
+        print(f"\n⚠ Test image '{test_image_path}' not found!")
+        print("Create a test image and save it as 'test_photo.jpg' to test identification")
+    
+    # Step 4: Identify in a video
+    # test_video_path = "test_video.mp4"
+    # if os.path.exists(test_video_path):
+    #     recognizer.identify_in_video(test_video_path)
